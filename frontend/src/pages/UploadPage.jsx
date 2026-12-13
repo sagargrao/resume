@@ -30,6 +30,8 @@ export default function UploadPage({ onAnalysisComplete }) {
 
   const [targetRole, setTargetRole] = useState('Software Engineer');
   const [jobDescription, setJobDescription] = useState('');
+  const [useLlm, setUseLlm] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
 
   const [analysisId, setAnalysisId] = useState(null);
@@ -75,13 +77,15 @@ export default function UploadPage({ onAnalysisComplete }) {
   };
 
   const handleStartAnalysis = async () => {
-    if (!uploadedResume) return;
+    if (!uploadedResume || starting || analysisId) return;
     setError('');
+    setStarting(true);
     try {
       const res = await api.startAnalysis({
         resume_id: uploadedResume.resume_id,
         target_role: targetRole,
         job_description: jobDescription.trim() || null,
+        use_llm: useLlm,
       });
       setAnalysisId(res.analysis_id);
       setAnalysisState({
@@ -91,10 +95,12 @@ export default function UploadPage({ onAnalysisComplete }) {
       });
     } catch (err) {
       setError(err.message || 'Could not start AI analysis.');
+    } finally {
+      setStarting(false);
     }
   };
 
-  // Poll real backend processing stages
+  // Poll real backend processing stages (350ms for fast local ML)
   useEffect(() => {
     if (!analysisId) return;
     let cancelled = false;
@@ -105,7 +111,7 @@ export default function UploadPage({ onAnalysisComplete }) {
         setAnalysisState(data);
         if (data.analysis_status === 'completed') {
           clearInterval(interval);
-          setTimeout(() => onAnalysisComplete(data.id), 600);
+          onAnalysisComplete(data.id);
         } else if (data.analysis_status === 'failed') {
           clearInterval(interval);
         }
@@ -115,7 +121,7 @@ export default function UploadPage({ onAnalysisComplete }) {
           clearInterval(interval);
         }
       }
-    }, 1500);
+    }, 350);
 
     return () => {
       cancelled = true;
@@ -281,15 +287,27 @@ export default function UploadPage({ onAnalysisComplete }) {
           />
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              disabled={Boolean(analysisId) || starting}
+              checked={useLlm}
+              onChange={(e) => setUseLlm(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-700 bg-slate-900 text-indigo-500 focus:ring-indigo-500"
+            />
+            <span>
+              Enable Optional LLM Enhancement (Ollama/Gemini — slower; leave unchecked for 1–3s Local ML)
+            </span>
+          </label>
           <button
             type="button"
-            disabled={!uploadedResume || Boolean(analysisId)}
+            disabled={!uploadedResume || Boolean(analysisId) || starting}
             onClick={handleStartAnalysis}
             className="gradient-border-btn inline-flex items-center gap-2.5 rounded-xl px-6 py-3 text-sm font-semibold text-white shadow-glow transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Play className="h-4 w-4" />
-            Analyse Resume
+            {starting ? 'Starting...' : 'Analyse Resume'}
           </button>
         </div>
       </div>

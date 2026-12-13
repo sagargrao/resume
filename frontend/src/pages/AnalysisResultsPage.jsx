@@ -107,6 +107,7 @@ export default function AnalysisResultsPage({ analysisId }) {
   const recs = report.recommendations || {};
   const mlInsights = report.ml_insights || null;
   const improvement = report.resume_improvement || null;
+  const perf = report.performance || null;
   const secNotes = report.security_notes || {};
 
   const technicalSkills = skillsData.filter((s) => s.category !== 'Soft Skills');
@@ -126,6 +127,11 @@ export default function AnalysisResultsPage({ analysisId }) {
         <div>
           <span className="font-mono text-xs uppercase tracking-wider text-sky-400">
             Report #{data.id} • {data.target_role}
+            {perf?.total_analysis_ms != null && (
+              <span className="ml-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
+                Processed in {(perf.total_analysis_ms / 1000).toFixed(2)}s
+              </span>
+            )}
           </span>
           <h1 className="mt-1 text-2xl font-bold text-white">
             {overview.full_name || data.original_filename}

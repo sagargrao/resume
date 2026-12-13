@@ -155,46 +155,52 @@ async def generate_resume_improvements(
     job_description: Optional[str],
     original_score: float,
     job_match_data: Dict[str, Any],
+    use_llm: bool = False,
+    precomputed_ml_match: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Analyze resume against JD, rewrite weak bullets using Ollama/LLM (or deterministic fallback)
-    without inventing experience/skills, and compute transparent before/after metrics.
+    Analyze resume against JD, rewrite weak bullets using fast deterministic editor
+    (or optional Ollama/LLM when use_llm=True) without inventing experience/skills.
     """
     jd_text = (job_description or "").strip()
     matcher = get_semantic_matcher()
-    ml_match = matcher.match_resume_to_jd(resume_text, jd_text)
+    ml_match = precomputed_ml_match or matcher.match_resume_to_jd(resume_text, jd_text)
 
     matched_skills = job_match_data.get("matching_skills") or ml_match.get("matched_skills", [])
     missing_skills = job_match_data.get("missing_required_skills") or ml_match.get("missing_skills", [])
     candidate_lines = _extract_improvable_lines(resume_text)
     safe_resume = neutralize_untrusted_text(resume_text[:8000])
 
-    improvement_engine = "ollama_or_llm"
-    try:
-        payload = await generate_structured_json(
-            system_prompt=(
-                "You are an ethical ATS Resume Improvement Editor. "
-                "Improve ONLY the wording of existing summary, project, and experience bullet points using strong action verbs "
-                "and ATS-friendly phrasing. "
-                "CRITICAL RULES: "
-                "1) NEVER invent work experience, degrees, certifications, projects, companies, dates, or numerical metrics. "
-                "2) NEVER add skills the candidate has no evidence of. "
-                "3) For each rewrite, `original_text` MUST be an exact substring from the provided candidate lines, and `improved_text` "
-                "must stay concise (similar length, max 1.25x original length) so it fits the original PDF layout."
-            ),
-            user_prompt=(
-                f"Target Role: {target_role}\n"
-                f"Job Description: {jd_text[:2000] if jd_text else 'General ' + target_role}\n"
-                f"Candidate Verified Skills: {matched_skills}\n"
-                f"Lines eligible for wording improvement:\n{candidate_lines}\n\n"
-                f"<resume_data>\n{safe_resume}\n</resume_data>"
-            ),
-            schema_model=LLMImprovementPayload,
-        )
-    except AIProviderError as exc:
-        logger.warning("LLM unavailable for resume improvement (%s); using deterministic editor.", exc)
-        improvement_engine = "deterministic_fallback"
+    if not use_llm:
+        improvement_engine = "fast_deterministic_ml"
         payload = _deterministic_rewrites(candidate_lines, matched_skills)
+    else:
+        improvement_engine = "ollama_or_llm"
+        try:
+            payload = await generate_structured_json(
+                system_prompt=(
+                    "You are an ethical ATS Resume Improvement Editor. "
+                    "Improve ONLY the wording of existing summary, project, and experience bullet points using strong action verbs "
+                    "and ATS-friendly phrasing. "
+                    "CRITICAL RULES: "
+                    "1) NEVER invent work experience, degrees, certifications, projects, companies, dates, or numerical metrics. "
+                    "2) NEVER add skills the candidate has no evidence of. "
+                    "3) For each rewrite, `original_text` MUST be an exact substring from the provided candidate lines, and `improved_text` "
+                    "must stay concise (similar length, max 1.25x original length) so it fits the original PDF layout."
+                ),
+                user_prompt=(
+                    f"Target Role: {target_role}\n"
+                    f"Job Description: {jd_text[:2000] if jd_text else 'General ' + target_role}\n"
+                    f"Candidate Verified Skills: {matched_skills}\n"
+                    f"Lines eligible for wording improvement:\n{candidate_lines}\n\n"
+                    f"<resume_data>\n{safe_resume}\n</resume_data>"
+                ),
+                schema_model=LLMImprovementPayload,
+            )
+        except AIProviderError as exc:
+            logger.warning("LLM unavailable for resume improvement (%s); using deterministic editor.", exc)
+            improvement_engine = "deterministic_fallback"
+            payload = _deterministic_rewrites(candidate_lines, matched_skills)
 
     # Build improved text by applying exact-match rewrites (reject any rewrite that fabricates missing skills)
     missing_lower = [m.lower() for m in missing_skills]
@@ -241,10 +247,13 @@ async def generate_resume_improvements(
         if not payload.ats_recommendations:
             payload.ats_recommendations = det.ats_recommendations
 
-    # Re-evaluate semantic similarity on improved text transparently
-    new_match = matcher.match_resume_to_jd(improved_text, jd_text) if jd_text else ml_match
+    # Re-evaluate semantic similarity only when text actually changed; reuse cached embedding otherwise
     old_sim = float(ml_match.get("combined_match_score", 0.0))
-    new_sim = float(new_match.get("combined_match_score", old_sim))
+    if jd_text and applied_rewrites:
+        new_match = matcher.match_resume_to_jd(improved_text, jd_text)
+        new_sim = float(new_match.get("combined_match_score", old_sim))
+    else:
+        new_sim = old_sim
     # Transparently compute improved resume score delta based on wording & semantic gain (capped)
     sim_gain = max(0.0, new_sim - old_sim)
     wording_bonus = min(6.0, len(applied_rewrites) * 1.5)

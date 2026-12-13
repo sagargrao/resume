@@ -1,6 +1,9 @@
+import hashlib
 import logging
 import re
-from typing import Any, Dict, List, Optional
+import threading
+from collections import OrderedDict
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -54,6 +57,18 @@ RELATED_SKILLS_MAP: Dict[str, List[str]] = {
 }
 
 YEARS_RE = re.compile(r"(\d+)\s*(?:\+\s*)?(?:years?|yrs?)\b", re.IGNORECASE)
+PREFERRED_MARKER_RE = re.compile(r"(?i)\b(preferred|nice to have|bonus|good to have|optional)\b")
+
+# Pre-compile all skill regexes once at module import time for <10ms extraction
+_COMPILED_SKILL_PATTERNS: List[Tuple[str, str, re.Pattern]] = [
+    (
+        category,
+        skill,
+        re.compile(r"(?<![A-Za-z0-9])" + re.escape(skill.lower()) + r"(?![A-Za-z0-9])"),
+    )
+    for category, skills in SKILL_TAXONOMY.items()
+    for skill in skills
+]
 
 
 class SemanticMatcher:
@@ -62,24 +77,65 @@ class SemanticMatcher:
     Note: all-MiniLM-L6-v2 is a pretrained embedding model (NOT trained from scratch by us).
     """
 
-    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2") -> None:
+    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2", cache_size: int = 512) -> None:
         self.model_name = model_name
         self._encoder = None
         self._load_error: Optional[str] = None
+        self._lock = threading.Lock()
+        self._cache_lock = threading.Lock()
+        self._embedding_cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        self._cache_size = cache_size
 
     def load(self) -> bool:
         if self._encoder is not None:
             return True
-        try:
-            from sentence_transformers import SentenceTransformer
-            self._encoder = SentenceTransformer(self.model_name)
-            self._load_error = None
-            logger.info("Loaded pretrained SentenceTransformer: %s", self.model_name)
-            return True
-        except Exception as exc:
-            self._load_error = str(exc)
-            logger.warning("Could not load SentenceTransformer (%s): %s. Will use TF-IDF fallback.", self.model_name, exc)
-            return False
+        with self._lock:
+            if self._encoder is not None:
+                return True
+            try:
+                from sentence_transformers import SentenceTransformer
+                try:
+                    # Fast path: load directly from local HuggingFace cache without network round-trips
+                    self._encoder = SentenceTransformer(self.model_name, local_files_only=True)
+                except Exception:
+                    self._encoder = SentenceTransformer(self.model_name)
+                self._load_error = None
+                logger.info("Loaded pretrained SentenceTransformer: %s", self.model_name)
+                return True
+            except Exception as exc:
+                self._load_error = str(exc)
+                logger.warning("Could not load SentenceTransformer (%s): %s. Will use TF-IDF fallback.", self.model_name, exc)
+                return False
+
+    def _encode_cached(self, texts: List[str]) -> List[np.ndarray]:
+        """Encode texts with an LRU in-memory embedding cache and batched inference for cache misses."""
+        keys = [hashlib.sha256(t.encode("utf-8")).hexdigest() for t in texts]
+        results: List[Optional[np.ndarray]] = [None] * len(texts)
+        missing_indices: List[int] = []
+        missing_texts: List[str] = []
+
+        with self._cache_lock:
+            for idx, k in enumerate(keys):
+                if k in self._embedding_cache:
+                    self._embedding_cache.move_to_end(k)
+                    results[idx] = self._embedding_cache[k]
+                else:
+                    missing_indices.append(idx)
+                    missing_texts.append(texts[idx])
+
+        if missing_texts:
+            new_embs = self._encoder.encode(missing_texts, normalize_embeddings=True, show_progress_bar=False)
+            with self._cache_lock:
+                for pos, orig_idx in enumerate(missing_indices):
+                    emb = new_embs[pos]
+                    k = keys[orig_idx]
+                    self._embedding_cache[k] = emb
+                    self._embedding_cache.move_to_end(k)
+                    if len(self._embedding_cache) > self._cache_size:
+                        self._embedding_cache.popitem(last=False)
+                    results[orig_idx] = emb
+
+        return results  # type: ignore[return-value]
 
     @property
     def is_loaded(self) -> bool:
@@ -96,8 +152,8 @@ class SemanticMatcher:
             return 0.0
 
         if self._encoder is not None:
-            embeddings = self._encoder.encode([r_clean, j_clean], normalize_embeddings=True)
-            sim = float(np.dot(embeddings[0], embeddings[1]))
+            embs = self._encode_cached([r_clean, j_clean])
+            sim = float(np.dot(embs[0], embs[1]))
             return round(max(0.0, min(1.0, sim)) * 100.0, 1)
 
         vec = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
@@ -112,18 +168,16 @@ class SemanticMatcher:
         found: List[Dict[str, str]] = []
         seen = set()
         lower_text = text.lower()
-        for category, skills in SKILL_TAXONOMY.items():
-            for skill in skills:
-                pattern = r"(?<![A-Za-z0-9])" + re.escape(skill.lower()) + r"(?![A-Za-z0-9])"
-                if re.search(pattern, lower_text) and skill.lower() not in seen:
-                    seen.add(skill.lower())
-                    found.append({"skill_name": skill, "category": category})
+        for category, skill, pattern in _COMPILED_SKILL_PATTERNS:
+            if skill.lower() not in seen and pattern.search(lower_text):
+                seen.add(skill.lower())
+                found.append({"skill_name": skill, "category": category})
         return found
 
     @staticmethod
     def _split_jd_required_vs_preferred(jd_text: str) -> tuple[str, str]:
         """Separate required/must-have section from preferred/nice-to-have section."""
-        marker = re.search(r"(?i)\b(preferred|nice to have|bonus|good to have|optional)\b", jd_text)
+        marker = PREFERRED_MARKER_RE.search(jd_text)
         if not marker:
             return jd_text, ""
         return jd_text[: marker.start()], jd_text[marker.start() :]

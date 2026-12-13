@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     AI_MODEL: str = "llama3.2"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     AI_BASE_URL: str = ""
-    AI_TIMEOUT_SECONDS: int = 120
+    AI_TIMEOUT_SECONDS: int = 30
+    ENABLE_LLM_ENHANCEMENT: bool = False
 
     # MySQL Database Configuration
     DATABASE_HOST: str = "localhost"

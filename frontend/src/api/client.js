@@ -77,14 +77,14 @@ export const api = {
     return handleResponse(res);
   },
 
-  async startAnalysis({ resume_id, target_role, job_description }) {
+  async startAnalysis({ resume_id, target_role, job_description, use_llm = false }) {
     const res = await fetch(`${API_BASE}/analysis/start`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...getAuthHeaders(),
       },
-      body: JSON.stringify({ resume_id, target_role, job_description }),
+      body: JSON.stringify({ resume_id, target_role, job_description, use_llm }),
     });
     return handleResponse(res);
   },

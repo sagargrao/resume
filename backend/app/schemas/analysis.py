@@ -146,6 +146,7 @@ class AnalysisStartRequest(BaseModel):
     resume_id: int
     target_role: str = Field(default="Software Engineer", min_length=2, max_length=120)
     job_description: Optional[str] = Field(default=None, max_length=15000)
+    use_llm: Optional[bool] = Field(default=None)
 
 
 class AnalysisStartResponse(BaseModel):

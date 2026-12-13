@@ -204,7 +204,11 @@ def test_4_scanned_pdf_ocr_extraction(client):
 
 @pytest.mark.asyncio
 async def test_5_6_7_8_9_pipeline_and_pdf_report(client):
-    pdf = _make_text_pdf(["Resume without contact info", "Projects: Smart Attendance, E-Commerce UI"])
+    pdf = _make_text_pdf([
+        "Resume without contact info",
+        "Skills: Python, FastAPI, MySQL, Docker, Git",
+        "Projects: Smart Attendance, E-Commerce UI",
+    ])
     up = client.post("/api/resumes/upload", files={"file": ("candidate.pdf", pdf, "application/pdf")})
     assert up.status_code == 201
     resume_id = up.json()["resume_id"]
@@ -219,7 +223,7 @@ async def test_5_6_7_8_9_pipeline_and_pdf_report(client):
     analysis_id = start_res.json()["analysis_id"]
 
     with patch("app.services.resume_agent.generate_structured_json", side_effect=_mock_llm_router(has_contact=False, has_tech=True, has_jd=True)):
-        await run_resume_analysis_pipeline(analysis_id)
+        await run_resume_analysis_pipeline(analysis_id, use_llm=True)
 
     detail = client.get(f"/api/analysis/{analysis_id}").json()
     assert detail["analysis_status"] == "completed"
@@ -233,14 +237,16 @@ async def test_5_6_7_8_9_pipeline_and_pdf_report(client):
     assert pdf_resp.content.startswith(b"%PDF-")
 
     # Case 6 & 9: No technical skills + without JD
+    pdf_no_skills = _make_text_pdf(["Candidate Name", "candidate@example.com", "B.E. Computer Science"])
+    resume_id2 = client.post("/api/resumes/upload", files={"file": ("no_skills.pdf", pdf_no_skills, "application/pdf")}).json()["resume_id"]
     with patch("app.api.routes.check_ai_health", new=AsyncMock(return_value={"available": True, "provider": "ollama", "model": "llama3.2"})):
         start_res2 = client.post(
             "/api/analysis/start",
-            json={"resume_id": resume_id, "target_role": "Software Engineer", "job_description": None},
+            json={"resume_id": resume_id2, "target_role": "Software Engineer", "job_description": None},
         )
     aid2 = start_res2.json()["analysis_id"]
     with patch("app.services.resume_agent.generate_structured_json", side_effect=_mock_llm_router(has_contact=True, has_tech=False, has_jd=False)):
-        await run_resume_analysis_pipeline(aid2)
+        await run_resume_analysis_pipeline(aid2, use_llm=True)
 
     detail2 = client.get(f"/api/analysis/{aid2}").json()
     assert detail2["report"]["scoring"]["scoring_mode"] == "general_fresher"
@@ -290,7 +296,7 @@ async def test_ml_fallback_when_gemini_returns_403(client):
     aid = start_res.json()["analysis_id"]
 
     with patch("app.services.resume_agent.generate_structured_json", side_effect=AIProviderError("403 Free tier unavailable")):
-        await run_resume_analysis_pipeline(aid)
+        await run_resume_analysis_pipeline(aid, use_llm=True)
 
     detail = client.get(f"/api/analysis/{aid}").json()
     assert detail["analysis_status"] == "completed"

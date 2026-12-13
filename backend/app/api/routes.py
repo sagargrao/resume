@@ -31,6 +31,7 @@ from app.services.ai_provider import check_ai_health, get_ai_config
 from app.services.pdf_extractor import PDFExtractionError, extract_text_from_pdf, validate_pdf_bytes
 from app.services.pdf_report import generate_analysis_pdf_report
 from app.services.resume_agent import ROLE_BENCHMARKS, run_resume_analysis_pipeline
+from app.services.resume_improver import generate_improved_resume_pdf
 from ml.matching import get_semantic_matcher
 from ml.model_registry import load_evaluation_report, load_model_metadata, load_real_world_evaluation_report
 from ml.predict import get_classifier_service
@@ -280,14 +281,26 @@ async def start_analysis(
     if not resume:
         raise HTTPException(status_code=404, detail="Resume not found. Please upload a PDF first.")
 
-    # Allow analysis if either external AI provider OR local trained ML model is ready
-    ai_health = await check_ai_health()
+    settings = get_settings()
+    use_llm = settings.ENABLE_LLM_ENHANCEMENT if payload.use_llm is None else bool(payload.use_llm)
+
+    # Fast local ML mode does NOT require external LLM health check HTTP round-trip
     clf = get_classifier_service()
-    if not ai_health.get("available") and not clf.is_ready:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Both AI Provider ({ai_health.get('detail', 'unavailable')}) and local ML model ({clf.load_error or 'not loaded'}) are unavailable.",
-        )
+    if use_llm:
+        ai_health = await check_ai_health()
+        if not ai_health.get("available") and not clf.is_ready:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Both AI Provider ({ai_health.get('detail', 'unavailable')}) and local ML model ({clf.load_error or 'not loaded'}) are unavailable.",
+            )
+    elif not clf.is_ready:
+        # Check if an external AI provider is available as fallback when ML model is missing
+        ai_health = await check_ai_health()
+        if not ai_health.get("available"):
+            raise HTTPException(
+                status_code=503,
+                detail=f"Both AI Provider ({ai_health.get('detail', 'unavailable')}) and local ML model ({clf.load_error or 'not loaded'}) are unavailable.",
+            )
 
     analysis = Analysis(
         resume_id=resume.id,
@@ -295,13 +308,13 @@ async def start_analysis(
         job_description=payload.job_description.strip() if payload.job_description else None,
         analysis_status="processing",
         current_stage="reading_resume",
-        stage_message="Queued autonomous AI Resume Analyzer Agent...",
+        stage_message="Running ultra-fast local ML analysis..." if not use_llm else "Running hybrid ML + AI analysis...",
     )
     db.add(analysis)
     db.commit()
     db.refresh(analysis)
 
-    background_tasks.add_task(run_resume_analysis_pipeline, analysis.id)
+    background_tasks.add_task(run_resume_analysis_pipeline, analysis.id, use_llm)
 
     return AnalysisStartResponse(
         analysis_id=analysis.id,
@@ -431,10 +444,23 @@ def download_improved_resume_pdf(analysis_id: int, db: Session = Depends(get_db)
 
     imp = analysis.report_json.get("resume_improvement") or {}
     imp_path_str = imp.get("improved_pdf_path")
-    if not imp_path_str or not Path(imp_path_str).exists():
+    if not imp_path_str:
         raise HTTPException(status_code=404, detail="Improved resume PDF is not available for this analysis.")
 
-    pdf_bytes = Path(imp_path_str).read_bytes()
+    imp_path = Path(imp_path_str)
+    if not imp_path.exists():
+        # On-demand generation if deferred background task hasn't written it yet
+        resume = db.query(Resume).filter(Resume.id == analysis.resume_id).first()
+        if not resume or not Path(resume.file_path).exists():
+            raise HTTPException(status_code=404, detail="Original resume PDF missing; cannot generate improved PDF.")
+        generate_improved_resume_pdf(
+            original_pdf_path=Path(resume.file_path),
+            improved_text=imp.get("improved_text", resume.extracted_text),
+            rewrites=imp.get("rewrites", []),
+            output_pdf_path=imp_path,
+        )
+
+    pdf_bytes = imp_path.read_bytes()
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

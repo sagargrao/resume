@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from fastapi.staticfiles import StaticFiles
 
 # Ensure project root (ai-resume-analyzer/) is importable for `ml.*`
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -137,6 +138,12 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
 
 
 app.include_router(api_router)
+
+
+# Serve the production frontend from the same service when it has been built.
+FRONTEND_DIR = PROJECT_ROOT / "backend" / "dist"
+if FRONTEND_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
 
 
 @app.get("/")

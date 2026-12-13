@@ -11,6 +11,8 @@ services:
         sync: false
       - key: DATABASE_SSL
         value: "true"
+      - key: DATABASE_SSL_CA
+        value: "certs/isrgrootx1.pem"
       - key: AI_PROVIDER
         value: gemini
       - key: AI_MODEL

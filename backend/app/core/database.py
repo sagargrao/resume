@@ -22,7 +22,13 @@ def get_engine():
         if settings.database_url.startswith("sqlite"):
             connect_args = {"check_same_thread": False}
         elif settings.DATABASE_SSL:
-            connect_args = {"ssl": {"ssl_mode": "REQUIRED"}}
+            ca_path = settings.ssl_ca_path
+            if ca_path is not None:
+                connect_args = {"ssl": {"ca": str(ca_path)}}
+            else:
+                if settings.DATABASE_SSL_CA:
+                    logger.warning("DATABASE_SSL_CA '%s' not found; falling back to ssl_mode=REQUIRED.", settings.DATABASE_SSL_CA)
+                connect_args = {"ssl": {"ssl_mode": "REQUIRED"}}
         _engine = create_engine(
             settings.database_url,
             pool_pre_ping=True,

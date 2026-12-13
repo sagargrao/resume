@@ -1,6 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve project root (.env can live in ai-resume-analyzer/.env or backend/.env)
@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     DATABASE_PASSWORD: str = ""
     DATABASE_NAME: str = "resume_analyzer"
     DATABASE_SSL: bool = False
+    DATABASE_SSL_CA: str = ""
     DATABASE_URL: str = ""
     # Optional override URL (e.g. for automated unit tests)
     DATABASE_URL_OVERRIDE: str = ""
@@ -65,6 +66,15 @@ class Settings(BaseSettings):
             f"@{self.DATABASE_HOST}:{self.DATABASE_PORT}/{self.DATABASE_NAME}"
             f"?charset=utf8mb4"
         )
+
+    @property
+    def ssl_ca_path(self) -> Optional[Path]:
+        if not self.DATABASE_SSL_CA:
+            return None
+        p = Path(self.DATABASE_SSL_CA.strip())
+        if not p.is_absolute():
+            p = BACKEND_DIR / p
+        return p if p.exists() else None
 
     @property
     def upload_path(self) -> Path:

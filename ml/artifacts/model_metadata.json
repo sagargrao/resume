@@ -1,0 +1,51 @@
+{
+  "model_version": "v1.1.0",
+  "model_name": "LogisticRegression",
+  "vectorizer": "TfidfVectorizer(ngram_range=(1,2), max_features=5000, sublinear_tf=True)",
+  "trained_at": "2026-12-13T04:20:59.223940+00:00",
+  "random_state": 42,
+  "dataset_source": "synthetic_demo",
+  "is_synthetic_demo": true,
+  "split_strategy": "StratifiedShuffleSplit",
+  "exact_duplicates_removed": 0,
+  "near_duplicates_removed": 0,
+  "leakage_overlap_count": 0,
+  "train_samples": 195,
+  "val_samples": 45,
+  "test_samples": 60,
+  "num_classes": 10,
+  "classes": [
+    "Backend Developer",
+    "Cybersecurity Analyst",
+    "Data Scientist",
+    "DevOps Engineer",
+    "Frontend Developer",
+    "Java Developer",
+    "Machine Learning Engineer",
+    "Python Developer",
+    "Software Engineer",
+    "Web Developer"
+  ],
+  "cv_folds": 5,
+  "model_comparison": {
+    "LogisticRegression": {
+      "cv_f1_macro_mean": 1.0,
+      "cv_f1_macro_std": 0.0,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    },
+    "LinearSVC": {
+      "cv_f1_macro_mean": 1.0,
+      "cv_f1_macro_std": 0.0,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    },
+    "RandomForest": {
+      "cv_f1_macro_mean": 1.0,
+      "cv_f1_macro_std": 0.0,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    }
+  },
+  "best_validation_f1_macro": 1.0
+}

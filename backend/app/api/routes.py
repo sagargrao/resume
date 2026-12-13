@@ -31,6 +31,9 @@ from app.services.ai_provider import check_ai_health, get_ai_config
 from app.services.pdf_extractor import PDFExtractionError, extract_text_from_pdf, validate_pdf_bytes
 from app.services.pdf_report import generate_analysis_pdf_report
 from app.services.resume_agent import ROLE_BENCHMARKS, run_resume_analysis_pipeline
+from ml.matching import get_semantic_matcher
+from ml.model_registry import load_evaluation_report, load_model_metadata, load_real_world_evaluation_report
+from ml.predict import get_classifier_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["ResumeAI API"])
@@ -79,10 +82,18 @@ def get_optional_user(
 async def health_check():
     db_ok, db_msg = check_db_connection()
     ai_status = await check_ai_health()
+    clf = get_classifier_service()
+    matcher = get_semantic_matcher()
+    ml_ready = clf.is_ready
     return {
-        "status": "ok" if (db_ok and ai_status.get("available")) else "degraded",
+        "status": "ok" if (db_ok and (ai_status.get("available") or ml_ready)) else "degraded",
         "database": {"connected": db_ok, "detail": db_msg},
         "ai_provider": ai_status,
+        "ml_model": {
+            "classifier_ready": ml_ready,
+            "model_version": (clf.metadata or {}).get("model_version") if ml_ready else None,
+            "matching_backend": matcher.backend_mode,
+        },
         "available_roles": list(ROLE_BENCHMARKS.keys()),
     }
 
@@ -260,12 +271,13 @@ async def start_analysis(
     if not resume:
         raise HTTPException(status_code=404, detail="Resume not found. Please upload a PDF first.")
 
-    # Fail fast if AI provider is unreachable instead of queuing and failing silently
+    # Allow analysis if either external AI provider OR local trained ML model is ready
     ai_health = await check_ai_health()
-    if not ai_health.get("available"):
+    clf = get_classifier_service()
+    if not ai_health.get("available") and not clf.is_ready:
         raise HTTPException(
             status_code=503,
-            detail=f"AI Provider is unavailable: {ai_health.get('detail', 'Check AI configuration.')}",
+            detail=f"Both AI Provider ({ai_health.get('detail', 'unavailable')}) and local ML model ({clf.load_error or 'not loaded'}) are unavailable.",
         )
 
     analysis = Analysis(
@@ -453,3 +465,72 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         top_skills=top_skills,
         missing_skills_top=missing_skills_top,
     )
+
+
+# --- Custom ML Model Endpoints ---
+
+class ModelPredictRequest(BaseModel):
+    resume_text: str = Field(min_length=15, max_length=50000)
+    top_k: int = Field(default=3, ge=1, le=10)
+
+
+class ModelMatchRequest(BaseModel):
+    resume_text: str = Field(min_length=15, max_length=50000)
+    job_description: str = Field(default="", max_length=20000)
+    target_role: str = Field(default="Software Engineer", max_length=120)
+
+
+@router.get("/model/status")
+def get_model_status():
+    clf = get_classifier_service()
+    matcher = get_semantic_matcher()
+    meta = load_model_metadata()
+    return {
+        "classifier_ready": clf.is_ready,
+        "classifier_error": clf.load_error,
+        "metadata": meta,
+        "semantic_matcher": {
+            "backend_mode": matcher.backend_mode,
+            "embedding_model": matcher.model_name if matcher.is_loaded else "tfidf_cosine_fallback",
+            "is_pretrained": True,
+        },
+    }
+
+
+@router.get("/model/metrics")
+def get_model_metrics():
+    report = load_evaluation_report()
+    if not report:
+        raise HTTPException(status_code=404, detail="Model evaluation report not found. Run 'python -m ml.train' first.")
+    real_world = load_real_world_evaluation_report()
+    return {
+        **report,
+        "synthetic_evaluation": report,
+        "real_world_evaluation": real_world,
+    }
+
+
+@router.post("/model/predict")
+def predict_resume_category(payload: ModelPredictRequest):
+    clf = get_classifier_service()
+    if not clf.is_ready:
+        raise HTTPException(status_code=503, detail=clf.load_error or "Trained ML model is not loaded.")
+    try:
+        return clf.predict(payload.resume_text, top_k=payload.top_k)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/model/match")
+def match_resume_and_jd(payload: ModelMatchRequest):
+    matcher = get_semantic_matcher()
+    benchmark = ROLE_BENCHMARKS.get(payload.target_role, ROLE_BENCHMARKS["Software Engineer"])
+    res = matcher.match_resume_to_jd(
+        payload.resume_text,
+        payload.job_description,
+        role_skills_fallback=benchmark,
+    )
+    return {
+        "target_role": payload.target_role,
+        **res,
+    }

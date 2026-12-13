@@ -142,6 +142,16 @@ export const api = {
     return handleResponse(res);
   },
 
+  async getModelStatus() {
+    const res = await fetch(`${API_BASE}/model/status`);
+    return handleResponse(res);
+  },
+
+  async getModelMetrics() {
+    const res = await fetch(`${API_BASE}/model/metrics`);
+    return handleResponse(res);
+  },
+
   async register(payload) {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',

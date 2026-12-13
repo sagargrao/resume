@@ -104,6 +104,7 @@ export default function AnalysisResultsPage({ analysisId }) {
   const jobMatch = report.job_match || {};
   const scoring = report.scoring || {};
   const recs = report.recommendations || {};
+  const mlInsights = report.ml_insights || null;
   const secNotes = report.security_notes || {};
 
   const technicalSkills = skillsData.filter((s) => s.category !== 'Soft Skills');
@@ -184,6 +185,52 @@ export default function AnalysisResultsPage({ analysisId }) {
           </p>
         </div>
       </div>
+
+      {/* Custom ML Classifier & Pretrained Semantic Matcher Insights */}
+      {mlInsights && (
+        <div className="glass-card rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+              <Sparkles className="h-4 w-4 text-indigo-400" />
+              ML Model Classification &amp; Semantic Matching
+            </h2>
+            <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 font-mono text-[11px] text-indigo-300">
+              Engine: {mlInsights.analysis_engine} • Classifier {mlInsights.classifier_model_version}
+            </span>
+          </div>
+
+          {mlInsights.fallback_reason && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <strong>Graceful Fallback Active:</strong> External LLM was unavailable ({mlInsights.fallback_reason}).
+              Analysis completed using our trained ML classifier, pretrained SentenceTransformer embeddings, and deterministic rubric.
+            </div>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+              <span className="text-xs uppercase tracking-wider text-slate-400">Predicted Job Category</span>
+              <p className="mt-1 text-lg font-bold text-white">{mlInsights.predicted_category}</p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Custom-trained TF-IDF + {mlInsights.classifier_model_type}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+              <span className="text-xs uppercase tracking-wider text-slate-400">Semantic Similarity</span>
+              <p className="mt-1 text-lg font-bold text-sky-400">{mlInsights.semantic_similarity_score}%</p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Pretrained embeddings ({mlInsights.embedding_model})
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+              <span className="text-xs uppercase tracking-wider text-slate-400">Skill Coverage</span>
+              <p className="mt-1 text-lg font-bold text-emerald-400">{mlInsights.skill_coverage_percentage}%</p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Related skills: {mlInsights.related_skills?.length || 0}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 14: Section-wise Scoring Chart + Explanations */}
       <div className="grid gap-6 lg:grid-cols-2">

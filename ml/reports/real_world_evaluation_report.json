@@ -1,0 +1,250 @@
+{
+  "model_version": "v1.1.0-rw",
+  "model_name": "LogisticRegression",
+  "trained_at": "2026-12-13T04:21:38.774209+00:00",
+  "dataset_source": "hf_0xnbk_apache2",
+  "is_synthetic_demo": false,
+  "split_strategy": "GroupShuffleSplit (source_group)",
+  "leakage_overlap_count": 0,
+  "near_duplicates_removed": 3,
+  "train_samples": 831,
+  "val_samples": 193,
+  "test_samples": 255,
+  "model_comparison": {
+    "LogisticRegression": {
+      "cv_f1_macro_mean": 0.9906,
+      "cv_f1_macro_std": 0.0054,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    },
+    "LinearSVC": {
+      "cv_f1_macro_mean": 0.9973,
+      "cv_f1_macro_std": 0.0033,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    },
+    "RandomForest": {
+      "cv_f1_macro_mean": 0.8884,
+      "cv_f1_macro_std": 0.0206,
+      "val_f1_macro": 0.9126,
+      "val_accuracy": 0.9275
+    }
+  },
+  "accuracy": 0.9922,
+  "precision_macro": 0.9955,
+  "recall_macro": 0.9926,
+  "f1_macro": 0.9938,
+  "confusion_matrix": [
+    [
+      13,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      21,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      23,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      25,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      29,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      24,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      24,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      25,
+      0,
+      2
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      27,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      42
+    ]
+  ],
+  "labels": [
+    "construction_real_estate",
+    "design",
+    "education",
+    "finance",
+    "healthcare",
+    "human_resources",
+    "legal",
+    "manufacturing_operations",
+    "sales_marketing",
+    "technology"
+  ],
+  "per_class_report": {
+    "construction_real_estate": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 13
+    },
+    "design": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 21
+    },
+    "education": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 23
+    },
+    "finance": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 25
+    },
+    "healthcare": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 29
+    },
+    "human_resources": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 24
+    },
+    "legal": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 24
+    },
+    "manufacturing_operations": {
+      "precision": 1.0,
+      "recall": 0.9259,
+      "f1_score": 0.9615,
+      "support": 27
+    },
+    "sales_marketing": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 27
+    },
+    "technology": {
+      "precision": 0.9545,
+      "recall": 1.0,
+      "f1_score": 0.9767,
+      "support": 42
+    }
+  },
+  "semantic_matching_evaluation": {
+    "evaluated": true,
+    "matching_backend": "sentence_transformer_pretrained",
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "pairs_source": "hf_jd_matching_pairs_apache2.csv",
+    "is_synthetic_pairs": false,
+    "total_pairs_evaluated": 200,
+    "ranking_queries_with_both_labels": 0,
+    "precision_at_1": null,
+    "mean_positive_similarity": 32.49,
+    "mean_negative_similarity": 21.77,
+    "similarity_separation_gap": 10.71
+  },
+  "plots": {
+    "confusion_matrix": "C:\\Users\\SAGAR G RAO\\Desktop\\RM\\MINIPROJECT\\ai-resume-analyzer\\ml\\reports\\real_world_confusion_matrix.png",
+    "per_class_f1": "C:\\Users\\SAGAR G RAO\\Desktop\\RM\\MINIPROJECT\\ai-resume-analyzer\\ml\\reports\\real_world_per_class_f1.png"
+  }
+}

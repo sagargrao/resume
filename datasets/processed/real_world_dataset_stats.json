@@ -1,0 +1,27 @@
+{
+  "source": "hf_0xnbk_apache2",
+  "is_synthetic_demo": false,
+  "split_strategy": "GroupShuffleSplit (source_group)",
+  "initial_records": 1282,
+  "cleaned_records": 1279,
+  "exact_duplicates_removed": 0,
+  "near_duplicates_removed": 3,
+  "leakage_overlap_count": 0,
+  "train_records": 831,
+  "val_records": 193,
+  "test_records": 255,
+  "num_classes": 10,
+  "class_distribution": {
+    "technology": 194,
+    "healthcare": 175,
+    "sales_marketing": 155,
+    "finance": 142,
+    "legal": 118,
+    "design": 116,
+    "education": 107,
+    "manufacturing_operations": 97,
+    "construction_real_estate": 88,
+    "human_resources": 87
+  },
+  "random_state": 42
+}

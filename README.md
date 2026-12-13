@@ -8,6 +8,11 @@ Unlike a generic chatbot, **ResumeAI** executes an autonomous **8-stage analysis
 
 ## Key Features
 
+- **Custom-Trained ML Classifier + Pretrained Semantic Matcher**:
+  - **Trained Classifier (`ml/train.py`)**: TF-IDF + Logistic Regression / Calibrated LinearSVC trained on `datasets/train/` to classify resumes into 10 engineering & data job categories.
+  - **Pretrained Semantic Matcher (`ml/matching.py`)**: Uses pretrained `sentence-transformers/all-MiniLM-L6-v2` embeddings (not trained from scratch) + skill taxonomy to compute semantic similarity and matched/missing/related skills.
+  - **Graceful LLM Fallback**: External LLMs (Gemini / Ollama / OpenAI) provide optional natural-language enrichment; if unavailable (e.g., Gemini `403` error), the system automatically completes analysis using the ML model and deterministic rubric.
+  - See [ML_ARCHITECTURE.md](ML_ARCHITECTURE.md) for full ML architecture, dataset details, and viva notes.
 - **Autonomous 8-Stage Agent Workflow**:
   1. **Resume Input & Security Check**: PDF magic-byte validation, file-size enforcement, PyMuPDF text extraction, RapidOCR fallback for scanned PDFs, and prompt-injection isolation.
   2. **Structured Information Extraction**: Pydantic-validated JSON extraction (never fabricates missing fields).
@@ -102,7 +107,16 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 4. Frontend Setup & Run
+### 4. Dataset Preparation & ML Model Training
+```powershell
+# Generate clearly labelled synthetic demonstration dataset (or place your own CSV/JSON in datasets/raw/)
+backend\.venv\Scripts\python.exe datasets/generate_demo_dataset.py
+
+# Clean, split, train, and evaluate the ML model (saves artifacts to ml/artifacts/ and plots to ml/reports/)
+backend\.venv\Scripts\python.exe -m ml.train
+```
+
+### 5. Frontend Setup & Run
 ```bash
 cd frontend
 npm install
@@ -110,7 +124,7 @@ npm run dev
 ```
 Open `http://localhost:5173` in your browser.
 
-### 5. Run Automated Tests
+### 6. Run Automated Tests
 ```bash
 cd backend
 .venv\Scripts\pytest.exe -v

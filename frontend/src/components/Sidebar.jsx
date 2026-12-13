@@ -18,7 +18,8 @@ const NAV_ITEMS = [
   { id: 'upload', label: 'Analyze Resume', icon: FileUp },
   { id: 'history', label: 'Analysis History', icon: History },
   { id: 'saved', label: 'Saved Reports', icon: BookmarkCheck },
-  { id: 'ai-config', label: 'AI Model Config', icon: Cpu },
+  { id: 'ml-models', label: 'ML Model Metrics', icon: Cpu },
+  { id: 'ai-config', label: 'AI Model Config', icon: Sparkles },
   { id: 'settings', label: 'Profile & Settings', icon: UserCog },
   { id: 'help', label: 'Help & Project Info', icon: HelpCircle },
 ];
@@ -110,6 +111,21 @@ export default function Sidebar({
                   }`}
                 />
                 {health.database?.connected ? 'Connected' : 'Offline'}
+              </span>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between">
+              <span className="text-slate-400">ML Model</span>
+              <span
+                className={`inline-flex items-center gap-1.5 font-medium ${
+                  health.ml_model?.classifier_ready ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    health.ml_model?.classifier_ready ? 'bg-emerald-400' : 'bg-amber-400'
+                  }`}
+                />
+                {health.ml_model?.classifier_ready ? health.ml_model.model_version || 'Ready' : 'Not Trained'}
               </span>
             </div>
             <div className="mt-1.5 flex items-center justify-between">

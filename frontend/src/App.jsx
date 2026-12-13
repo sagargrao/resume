@@ -9,6 +9,7 @@ import AnalysisResultsPage from './pages/AnalysisResultsPage';
 import HistoryPage from './pages/HistoryPage';
 import SettingsPage from './pages/SettingsPage';
 import HelpPage from './pages/HelpPage';
+import ModelDashboardPage from './pages/ModelDashboardPage';
 
 export default function App() {
   const [page, setPage] = useState('landing');
@@ -94,6 +95,7 @@ export default function App() {
           {page === 'results' && <AnalysisResultsPage analysisId={selectedAnalysisId} />}
           {page === 'history' && <HistoryPage savedOnly={false} onSelectAnalysis={handleOpenAnalysis} />}
           {page === 'saved' && <HistoryPage savedOnly={true} onSelectAnalysis={handleOpenAnalysis} />}
+          {page === 'ml-models' && <ModelDashboardPage />}
           {page === 'ai-config' && <SettingsPage mode="ai-config" onHealthRefresh={refreshHealth} />}
           {page === 'settings' && <SettingsPage mode="profile" onHealthRefresh={refreshHealth} />}
           {page === 'help' && <HelpPage />}

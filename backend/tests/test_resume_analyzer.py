@@ -253,14 +253,70 @@ async def test_5_6_7_8_9_pipeline_and_pdf_report(client):
     assert stats["total_resumes_analyzed"] == 2
 
 
-def test_10_ai_provider_unavailable(client):
+def test_10_ai_provider_unavailable_graceful_ml_fallback(client):
+    """When Gemini/Ollama is unavailable (e.g. 403), analysis still succeeds if ML model is ready;
+    if BOTH AI provider and ML model are unavailable, returns 503."""
     pdf = _make_text_pdf(["Candidate Name", "Python Developer"])
     resume_id = client.post("/api/resumes/upload", files={"file": ("r.pdf", pdf, "application/pdf")}).json()["resume_id"]
 
     with patch("app.api.routes.check_ai_health", new=AsyncMock(return_value={"available": False, "detail": "Ollama offline"})):
-        res = client.post("/api/analysis/start", json={"resume_id": resume_id, "target_role": "Python Developer"})
+        with patch("app.api.routes.get_classifier_service") as mock_clf:
+            mock_clf.return_value.is_ready = False
+            mock_clf.return_value.load_error = "Model not loaded"
+            res = client.post("/api/analysis/start", json={"resume_id": resume_id, "target_role": "Python Developer"})
     assert res.status_code == 503
     assert "unavailable" in res.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_ml_fallback_when_gemini_returns_403(client):
+    pdf = _make_text_pdf([
+        "SNEHA PATIL",
+        "sneha.patil@example.com | +91-9876501234",
+        "Education: B.E. in Computer Science",
+        "Skills: Python, FastAPI, MySQL, Git, Docker",
+        "Projects",
+        "Resume Screening API using FastAPI and MySQL",
+    ])
+    resume_id = client.post("/api/resumes/upload", files={"file": ("sneha.pdf", pdf, "application/pdf")}).json()["resume_id"]
+    with patch("app.api.routes.check_ai_health", new=AsyncMock(return_value={"available": False, "detail": "Gemini 403"})):
+        with patch("app.api.routes.get_classifier_service") as mock_clf:
+            mock_clf.return_value.is_ready = True
+            start_res = client.post(
+                "/api/analysis/start",
+                json={"resume_id": resume_id, "target_role": "Python Developer", "job_description": "Python FastAPI MySQL Pytest"},
+            )
+    assert start_res.status_code == 202
+    aid = start_res.json()["analysis_id"]
+
+    with patch("app.services.resume_agent.generate_structured_json", side_effect=AIProviderError("403 Free tier unavailable")):
+        await run_resume_analysis_pipeline(aid)
+
+    detail = client.get(f"/api/analysis/{aid}").json()
+    assert detail["analysis_status"] == "completed"
+    assert detail["report"]["ml_insights"]["analysis_engine"] == "ml_fallback_engine"
+    assert "403" in detail["report"]["ml_insights"]["fallback_reason"]
+    assert "Python" in detail["report"]["job_match"]["matching_skills"]
+    assert "Pytest" in detail["report"]["job_match"]["missing_required_skills"]
+
+
+def test_ml_endpoints_status_predict_match(client):
+    st = client.get("/api/model/status")
+    assert st.status_code == 200
+    assert "semantic_matcher" in st.json()
+
+    m = client.post(
+        "/api/model/match",
+        json={
+            "resume_text": "Python Developer with FastAPI, MySQL, Git, and Docker.",
+            "job_description": "Looking for Python Developer with FastAPI, MySQL, and Kubernetes.",
+            "target_role": "Python Developer",
+        },
+    )
+    assert m.status_code == 200
+    m_data = m.json()
+    assert "Python" in m_data["matched_skills"]
+    assert "Kubernetes" in m_data["missing_skills"]
 
 
 def test_11_database_connection_failure(client):

@@ -1,0 +1,27 @@
+{
+  "source": "synthetic_demo",
+  "is_synthetic_demo": true,
+  "split_strategy": "StratifiedShuffleSplit",
+  "initial_records": 300,
+  "cleaned_records": 300,
+  "exact_duplicates_removed": 0,
+  "near_duplicates_removed": 0,
+  "leakage_overlap_count": 0,
+  "train_records": 195,
+  "val_records": 45,
+  "test_records": 60,
+  "num_classes": 10,
+  "class_distribution": {
+    "Data Scientist": 30,
+    "Web Developer": 30,
+    "DevOps Engineer": 30,
+    "Backend Developer": 30,
+    "Software Engineer": 30,
+    "Java Developer": 30,
+    "Python Developer": 30,
+    "Frontend Developer": 30,
+    "Cybersecurity Analyst": 30,
+    "Machine Learning Engineer": 30
+  },
+  "random_state": 42
+}

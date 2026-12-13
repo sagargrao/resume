@@ -103,3 +103,62 @@ class Recommendation(Base):
     category = Column(String(80), nullable=False, index=True)
 
     analysis = relationship("Analysis", back_populates="recommendations")
+
+
+class ModelVersion(Base):
+    __tablename__ = "model_versions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    version = Column(String(64), nullable=False, unique=True, index=True)
+    model_name = Column(String(120), nullable=False)
+    vectorizer_info = Column(String(255), nullable=False)
+    embedding_model = Column(String(160), nullable=False)
+    dataset_source = Column(String(160), nullable=False)
+    is_synthetic_demo = Column(Boolean, nullable=False, default=True)
+    is_active = Column(Boolean, nullable=False, default=True, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ModelTrainingRun(Base):
+    __tablename__ = "model_training_runs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    model_version_id = Column(Integer, ForeignKey("model_versions.id", ondelete="CASCADE"), nullable=False, index=True)
+    train_samples = Column(Integer, nullable=False)
+    val_samples = Column(Integer, nullable=False)
+    test_samples = Column(Integer, nullable=False)
+    num_classes = Column(Integer, nullable=False)
+    random_state = Column(Integer, nullable=False, default=42)
+    best_val_f1 = Column(Float, nullable=True)
+    trained_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ModelEvaluationMetric(Base):
+    __tablename__ = "model_evaluation_metrics"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    model_version_id = Column(Integer, ForeignKey("model_versions.id", ondelete="CASCADE"), nullable=False, index=True)
+    accuracy = Column(Float, nullable=False)
+    precision_macro = Column(Float, nullable=False)
+    recall_macro = Column(Float, nullable=False)
+    f1_macro = Column(Float, nullable=False)
+    matching_precision_at_1 = Column(Float, nullable=True)
+    confusion_matrix_json = Column(JSON, nullable=True)
+    per_class_report_json = Column(JSON, nullable=True)
+    evaluated_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ResumeAnalysisMLResult(Base):
+    __tablename__ = "resume_analysis_results"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    analysis_id = Column(Integer, ForeignKey("analyses.id", ondelete="CASCADE"), nullable=False, index=True)
+    model_version = Column(String(64), nullable=False)
+    predicted_category = Column(String(120), nullable=False, index=True)
+    top_predictions_json = Column(JSON, nullable=True)
+    semantic_similarity_score = Column(Float, nullable=False, default=0.0)
+    skill_coverage_percentage = Column(Float, nullable=False, default=0.0)
+    combined_match_score = Column(Float, nullable=False, default=0.0)
+    matching_backend = Column(String(80), nullable=False)
+    analysis_engine = Column(String(80), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

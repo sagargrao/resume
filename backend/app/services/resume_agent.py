@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_session_local
 from app.core.security import detect_prompt_injection, neutralize_untrusted_text
-from app.models.db_models import Analysis, Recommendation, Resume, Skill
+from app.models.db_models import Analysis, Recommendation, Resume, ResumeAnalysisMLResult, Skill
 from app.schemas.analysis import (
     ExtractedResumeInfo,
     JobMatchResult,
@@ -17,6 +17,15 @@ from app.schemas.analysis import (
     SkillAnalysisResult,
 )
 from app.services.ai_provider import AIProviderError, generate_structured_json
+from app.services.ml_fallback import (
+    deterministic_extract_info,
+    deterministic_job_match,
+    deterministic_quality_analysis,
+    deterministic_recommendations,
+    deterministic_skill_analysis,
+)
+from ml.matching import get_semantic_matcher
+from ml.predict import get_classifier_service
 
 logger = logging.getLogger(__name__)
 
@@ -204,120 +213,167 @@ async def run_resume_analysis_pipeline(analysis_id: int) -> None:
             db.commit()
             return
 
-        # STAGE 1: READING RESUME
-        _update_stage(db, analysis, "reading_resume", "Reading extracted resume text and checking document safety...")
+        # STAGE 1: READING RESUME & RUNNING CORE ML ENGINE
+        _update_stage(db, analysis, "reading_resume", "Reading resume text, checking safety, and running ML classification...")
         safe_resume_text, injection_findings = _prepare_resume_text(resume.extracted_text)
 
-        # STAGE 2: INFORMATION EXTRACTION
-        _update_stage(db, analysis, "extracting_info", "Extracting structured candidate details, education, projects, and experience...")
-        extracted = await generate_structured_json(
-            system_prompt=(
-                "You are a precise Resume Information Extraction Agent. "
-                "Extract ONLY facts explicitly present in the resume. "
-                "NEVER invent, guess, or fabricate missing contact details, degrees, skills, projects, or experience. "
-                "Return null for missing scalar fields and [] for missing lists."
-            ),
-            user_prompt=(
-                f"Extract structured information from this resume:\n\n"
-                f"<resume_data>\n{safe_resume_text}\n</resume_data>"
-            ),
-            schema_model=ExtractedResumeInfo,
-        )
-
-        # STAGE 3: SKILL ANALYSIS
-        _update_stage(db, analysis, "identifying_skills", "Categorizing technical and soft skills and verifying evidence...")
-        skill_analysis = await generate_structured_json(
-            system_prompt=(
-                "You are a Skill Taxonomy Agent. Categorize every skill into one of: "
-                "'Programming Languages', 'Frontend Technologies', 'Backend Technologies', 'Databases', "
-                "'Frameworks', 'Cloud Technologies', 'Development Tools', 'Soft Skills'. "
-                "Mark source_type as 'explicit' ONLY if the skill is directly stated in the resume, "
-                "or 'inferred' if strongly evidenced by project work. Do NOT claim a skill without clear evidence."
-            ),
-            user_prompt=(
-                f"Extracted technical skills: {extracted.technical_skills}\n"
-                f"Extracted soft skills: {extracted.soft_skills}\n"
-                f"Resume text:\n<resume_data>\n{safe_resume_text}\n</resume_data>"
-            ),
-            schema_model=SkillAnalysisResult,
-        )
-
-        # STAGE 4: RESUME QUALITY ANALYSIS
-        _update_stage(db, analysis, "evaluating_quality", "Evaluating resume structure, ATS compatibility, clarity, and formatting...")
-        quality = await generate_structured_json(
-            system_prompt=(
-                "You are a Senior Technical Recruiter & Resume Quality Auditor. "
-                "Evaluate these 9 criteria (each 0-10): Resume structure, Content clarity, Grammar and spelling, "
-                "Project descriptions, Achievement presentation, Skills organization, Education presentation, "
-                "Contact information, Formatting and readability. "
-                "Provide an honest ATS compatibility score (0-100), clear strengths, and concrete weaknesses."
-            ),
-            user_prompt=(
-                f"Target Role: {analysis.target_role}\n"
-                f"Extracted Info Summary: Name={extracted.full_name}, Email={extracted.email}, Phone={extracted.phone}, "
-                f"Education={len(extracted.education)}, Projects={len(extracted.projects)}, "
-                f"Internships={len(extracted.internships)}, Work={len(extracted.work_experience)}\n\n"
-                f"<resume_data>\n{safe_resume_text}\n</resume_data>"
-            ),
-            schema_model=ResumeQualityResult,
-        )
-
-        # STAGE 5: JOB DESCRIPTION MATCHING
-        _update_stage(db, analysis, "matching_job", f"Comparing candidate profile against {analysis.target_role} requirements...")
         jd_text = (analysis.job_description or "").strip()
         has_jd = len(jd_text) >= 20
         benchmark_skills = ROLE_BENCHMARKS.get(analysis.target_role, ROLE_BENCHMARKS["Software Engineer"])
 
-        jd_context = (
-            f"Custom Job Description:\n{jd_text}"
-            if has_jd
-            else f"No custom JD provided. Evaluate against standard fresher/entry-level expectations for '{analysis.target_role}' with core skills: {', '.join(benchmark_skills)}."
+        classifier = get_classifier_service()
+        ml_prediction: Dict[str, object] = {
+            "predicted_category": analysis.target_role,
+            "top_predictions": [],
+            "model_version": "unavailable",
+            "model_type": "unavailable",
+        }
+        if classifier.is_ready:
+            try:
+                ml_prediction = classifier.predict(safe_resume_text)
+            except Exception as ml_exc:
+                logger.warning("ML classifier inference warning: %s", ml_exc)
+
+        matcher = get_semantic_matcher()
+        ml_match_data = matcher.match_resume_to_jd(
+            safe_resume_text,
+            jd_text,
+            role_skills_fallback=benchmark_skills,
         )
 
-        job_match = await generate_structured_json(
-            system_prompt=(
-                "You are a Job-Role Matching Agent. Compare the candidate's actual skills, projects, and education "
-                "against the target role and job description. Do NOT confuse superficial keyword similarity with real competence. "
-                "List matching_skills, missing_required_skills, and partially_matching_skills accurately."
-            ),
-            user_prompt=(
-                f"Target Role: {analysis.target_role}\n"
-                f"has_job_description: {str(has_jd).lower()}\n"
-                f"{jd_context}\n\n"
-                f"Candidate Skills: {[s.skill_name for s in skill_analysis.skills]}\n"
-                f"Candidate Projects: {[p.model_dump() for p in extracted.projects]}\n"
-                f"Candidate Education: {[e.model_dump() for e in extracted.education]}\n"
-                f"Candidate Experience: {[x.model_dump() for x in (extracted.internships + extracted.work_experience)]}"
-            ),
-            schema_model=JobMatchResult,
-        )
-        # Ensure flag matches actual input
-        job_match.has_job_description = has_jd
-        job_match.target_role = analysis.target_role
+        # Try optional external LLM for natural-language extraction/explanations;
+        # gracefully fall back to deterministic ML pipeline if LLM fails (e.g. Gemini 403).
+        analysis_engine = "hybrid_ml_plus_llm"
+        fallback_reason: Optional[str] = None
 
-        # STAGE 6: SCORING ENGINE
-        _update_stage(db, analysis, "calculating_scores", "Computing transparent section-wise scores and overall rating...")
-        scoring = _compute_transparent_scores(extracted, skill_analysis, quality, job_match)
+        try:
+            # STAGE 2: INFORMATION EXTRACTION
+            _update_stage(db, analysis, "extracting_info", "Extracting structured candidate details, education, projects, and experience...")
+            extracted = await generate_structured_json(
+                system_prompt=(
+                    "You are a precise Resume Information Extraction Agent. "
+                    "Extract ONLY facts explicitly present in the resume. "
+                    "NEVER invent, guess, or fabricate missing contact details, degrees, skills, projects, or experience. "
+                    "Return null for missing scalar fields and [] for missing lists."
+                ),
+                user_prompt=(
+                    f"Extract structured information from this resume:\n\n"
+                    f"<resume_data>\n{safe_resume_text}\n</resume_data>"
+                ),
+                schema_model=ExtractedResumeInfo,
+            )
 
-        # STAGE 7: RECOMMENDATION ENGINE
-        _update_stage(db, analysis, "generating_recommendations", "Generating tailored recommendations and learning roadmap...")
-        recommendations = await generate_structured_json(
-            system_prompt=(
-                "You are a Career & Resume Coach Agent. Generate specific, actionable recommendations grounded strictly "
-                "in the candidate's actual resume and target role. Cover: Skills to Learn, Missing Keywords, "
-                "Project Improvements, Summary Improvements, Achievement Improvements, Recommended Certifications, and Project Ideas. "
-                "NEVER advise fabricating experience or qualifications. Also provide a 4-6 step learning_roadmap."
-            ),
-            user_prompt=(
-                f"Target Role: {analysis.target_role}\n"
-                f"Overall Score: {scoring.overall_score}/100\n"
-                f"Missing Skills: {job_match.missing_required_skills}\n"
-                f"Weaknesses: {quality.weaknesses}\n"
-                f"Current Summary: {extracted.career_objective_or_summary}\n"
-                f"Projects: {[p.title for p in extracted.projects]}"
-            ),
-            schema_model=RecommendationResult,
-        )
+            # STAGE 3: SKILL ANALYSIS
+            _update_stage(db, analysis, "identifying_skills", "Categorizing technical and soft skills and verifying evidence...")
+            skill_analysis = await generate_structured_json(
+                system_prompt=(
+                    "You are a Skill Taxonomy Agent. Categorize every skill into one of: "
+                    "'Programming Languages', 'Frontend Technologies', 'Backend Technologies', 'Databases', "
+                    "'Frameworks', 'Cloud Technologies', 'Development Tools', 'Soft Skills'. "
+                    "Mark source_type as 'explicit' ONLY if the skill is directly stated in the resume, "
+                    "or 'inferred' if strongly evidenced by project work. Do NOT claim a skill without clear evidence."
+                ),
+                user_prompt=(
+                    f"Extracted technical skills: {extracted.technical_skills}\n"
+                    f"Extracted soft skills: {extracted.soft_skills}\n"
+                    f"Resume text:\n<resume_data>\n{safe_resume_text}\n</resume_data>"
+                ),
+                schema_model=SkillAnalysisResult,
+            )
+
+            # STAGE 4: RESUME QUALITY ANALYSIS
+            _update_stage(db, analysis, "evaluating_quality", "Evaluating resume structure, ATS compatibility, clarity, and formatting...")
+            quality = await generate_structured_json(
+                system_prompt=(
+                    "You are a Senior Technical Recruiter & Resume Quality Auditor. "
+                    "Evaluate these 9 criteria (each 0-10): Resume structure, Content clarity, Grammar and spelling, "
+                    "Project descriptions, Achievement presentation, Skills organization, Education presentation, "
+                    "Contact information, Formatting and readability. "
+                    "Provide an honest ATS compatibility score (0-100), clear strengths, and concrete weaknesses."
+                ),
+                user_prompt=(
+                    f"Target Role: {analysis.target_role}\n"
+                    f"Extracted Info Summary: Name={extracted.full_name}, Email={extracted.email}, Phone={extracted.phone}, "
+                    f"Education={len(extracted.education)}, Projects={len(extracted.projects)}, "
+                    f"Internships={len(extracted.internships)}, Work={len(extracted.work_experience)}\n\n"
+                    f"<resume_data>\n{safe_resume_text}\n</resume_data>"
+                ),
+                schema_model=ResumeQualityResult,
+            )
+
+            # STAGE 5: JOB DESCRIPTION MATCHING
+            _update_stage(db, analysis, "matching_job", f"Comparing candidate profile against {analysis.target_role} requirements...")
+            jd_context = (
+                f"Custom Job Description:\n{jd_text}"
+                if has_jd
+                else f"No custom JD provided. Evaluate against standard fresher/entry-level expectations for '{analysis.target_role}' with core skills: {', '.join(benchmark_skills)}."
+            )
+            job_match = await generate_structured_json(
+                system_prompt=(
+                    "You are a Job-Role Matching Agent. Compare the candidate's actual skills, projects, and education "
+                    "against the target role and job description. Do NOT confuse superficial keyword similarity with real competence. "
+                    "List matching_skills, missing_required_skills, and partially_matching_skills accurately."
+                ),
+                user_prompt=(
+                    f"Target Role: {analysis.target_role}\n"
+                    f"has_job_description: {str(has_jd).lower()}\n"
+                    f"{jd_context}\n\n"
+                    f"Candidate Skills: {[s.skill_name for s in skill_analysis.skills]}\n"
+                    f"Candidate Projects: {[p.model_dump() for p in extracted.projects]}\n"
+                    f"Candidate Education: {[e.model_dump() for e in extracted.education]}\n"
+                    f"Candidate Experience: {[x.model_dump() for x in (extracted.internships + extracted.work_experience)]}"
+                ),
+                schema_model=JobMatchResult,
+            )
+            job_match.has_job_description = has_jd
+            job_match.target_role = analysis.target_role
+
+            # STAGE 6: SCORING ENGINE
+            _update_stage(db, analysis, "calculating_scores", "Computing transparent section-wise scores and overall rating...")
+            scoring = _compute_transparent_scores(extracted, skill_analysis, quality, job_match)
+
+            # STAGE 7: RECOMMENDATION ENGINE
+            _update_stage(db, analysis, "generating_recommendations", "Generating tailored recommendations and learning roadmap...")
+            recommendations = await generate_structured_json(
+                system_prompt=(
+                    "You are a Career & Resume Coach Agent. Generate specific, actionable recommendations grounded strictly "
+                    "in the candidate's actual resume and target role. Cover: Skills to Learn, Missing Keywords, "
+                    "Project Improvements, Summary Improvements, Achievement Improvements, Recommended Certifications, and Project Ideas. "
+                    "NEVER advise fabricating experience or qualifications. Also provide a 4-6 step learning_roadmap."
+                ),
+                user_prompt=(
+                    f"Target Role: {analysis.target_role}\n"
+                    f"Overall Score: {scoring.overall_score}/100\n"
+                    f"Missing Skills: {job_match.missing_required_skills}\n"
+                    f"Weaknesses: {quality.weaknesses}\n"
+                    f"Current Summary: {extracted.career_objective_or_summary}\n"
+                    f"Projects: {[p.title for p in extracted.projects]}"
+                ),
+                schema_model=RecommendationResult,
+            )
+
+        except AIProviderError as llm_exc:
+            analysis_engine = "ml_fallback_engine"
+            fallback_reason = str(llm_exc)
+            logger.warning("External LLM unavailable (%s). Falling back to custom ML + deterministic pipeline.", llm_exc)
+
+            _update_stage(db, analysis, "extracting_info", "External AI unavailable; extracting structured fields via deterministic parser...")
+            extracted = deterministic_extract_info(safe_resume_text)
+
+            _update_stage(db, analysis, "identifying_skills", "Identifying skills via ML taxonomy...")
+            skill_analysis = deterministic_skill_analysis(ml_match_data)
+
+            _update_stage(db, analysis, "evaluating_quality", "Evaluating resume structure and ATS readiness...")
+            quality = deterministic_quality_analysis(extracted, skill_analysis, safe_resume_text)
+
+            _update_stage(db, analysis, "matching_job", "Running pretrained SentenceTransformer + skill-gap matching...")
+            job_match = deterministic_job_match(analysis.target_role, has_jd, ml_match_data, extracted)
+
+            _update_stage(db, analysis, "calculating_scores", "Computing transparent rubric scores...")
+            scoring = _compute_transparent_scores(extracted, skill_analysis, quality, job_match)
+
+            _update_stage(db, analysis, "generating_recommendations", "Generating ML-backed skill & improvement recommendations...")
+            recommendations = deterministic_recommendations(analysis.target_role, job_match, quality)
 
         # STAGE 8: FINAL REPORT & PERSISTENCE
         _update_stage(db, analysis, "preparing_report", "Saving normalized skills, recommendations, and final report to MySQL...")
@@ -370,6 +426,21 @@ async def run_resume_analysis_pipeline(analysis_id: int) -> None:
             "job_match": job_match.model_dump(),
             "scoring": scoring.model_dump(),
             "recommendations": recommendations.model_dump(),
+            "ml_insights": {
+                "analysis_engine": analysis_engine,
+                "fallback_reason": fallback_reason,
+                "predicted_category": ml_prediction.get("predicted_category"),
+                "top_predictions": ml_prediction.get("top_predictions", []),
+                "classifier_model_version": ml_prediction.get("model_version"),
+                "classifier_model_type": ml_prediction.get("model_type"),
+                "semantic_similarity_score": ml_match_data.get("semantic_similarity_score", 0.0),
+                "skill_coverage_percentage": ml_match_data.get("skill_coverage_percentage", 0.0),
+                "combined_match_score": ml_match_data.get("combined_match_score", 0.0),
+                "matching_backend": ml_match_data.get("matching_mode"),
+                "embedding_model": ml_match_data.get("embedding_model"),
+                "embedding_is_pretrained": ml_match_data.get("embedding_is_pretrained", True),
+                "related_skills": ml_match_data.get("related_skills", []),
+            },
             "security_notes": {
                 "prompt_injection_detected": len(injection_findings) > 0,
                 "patterns_flagged": len(injection_findings),
@@ -377,6 +448,22 @@ async def run_resume_analysis_pipeline(analysis_id: int) -> None:
                 "page_count": resume.page_count,
             },
         }
+
+        # Persist ML result row
+        db.query(ResumeAnalysisMLResult).filter(ResumeAnalysisMLResult.analysis_id == analysis.id).delete()
+        db.add(
+            ResumeAnalysisMLResult(
+                analysis_id=analysis.id,
+                model_version=str(ml_prediction.get("model_version", "unavailable")),
+                predicted_category=str(ml_prediction.get("predicted_category", analysis.target_role)),
+                top_predictions_json=ml_prediction.get("top_predictions", []),
+                semantic_similarity_score=float(ml_match_data.get("semantic_similarity_score", 0.0)),
+                skill_coverage_percentage=float(ml_match_data.get("skill_coverage_percentage", 0.0)),
+                combined_match_score=float(ml_match_data.get("combined_match_score", 0.0)),
+                matching_backend=str(ml_match_data.get("matching_mode", "tfidf_cosine_fallback")),
+                analysis_engine=analysis_engine,
+            )
+        )
 
         analysis.overall_score = scoring.overall_score
         analysis.job_match_score = job_match.match_percentage

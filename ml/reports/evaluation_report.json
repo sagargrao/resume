@@ -1,0 +1,250 @@
+{
+  "model_version": "v1.1.0",
+  "model_name": "LogisticRegression",
+  "trained_at": "2026-12-13T04:20:59.223940+00:00",
+  "dataset_source": "synthetic_demo",
+  "is_synthetic_demo": true,
+  "split_strategy": "StratifiedShuffleSplit",
+  "leakage_overlap_count": 0,
+  "near_duplicates_removed": 0,
+  "train_samples": 195,
+  "val_samples": 45,
+  "test_samples": 60,
+  "model_comparison": {
+    "LogisticRegression": {
+      "cv_f1_macro_mean": 1.0,
+      "cv_f1_macro_std": 0.0,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    },
+    "LinearSVC": {
+      "cv_f1_macro_mean": 1.0,
+      "cv_f1_macro_std": 0.0,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    },
+    "RandomForest": {
+      "cv_f1_macro_mean": 1.0,
+      "cv_f1_macro_std": 0.0,
+      "val_f1_macro": 1.0,
+      "val_accuracy": 1.0
+    }
+  },
+  "accuracy": 1.0,
+  "precision_macro": 1.0,
+  "recall_macro": 1.0,
+  "f1_macro": 1.0,
+  "confusion_matrix": [
+    [
+      6,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      6,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      6,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6
+    ]
+  ],
+  "labels": [
+    "Backend Developer",
+    "Cybersecurity Analyst",
+    "Data Scientist",
+    "DevOps Engineer",
+    "Frontend Developer",
+    "Java Developer",
+    "Machine Learning Engineer",
+    "Python Developer",
+    "Software Engineer",
+    "Web Developer"
+  ],
+  "per_class_report": {
+    "Backend Developer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Cybersecurity Analyst": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Data Scientist": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "DevOps Engineer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Frontend Developer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Java Developer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Machine Learning Engineer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Python Developer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Software Engineer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    },
+    "Web Developer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1_score": 1.0,
+      "support": 6
+    }
+  },
+  "semantic_matching_evaluation": {
+    "evaluated": true,
+    "matching_backend": "sentence_transformer_pretrained",
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "pairs_source": "hf_jd_matching_pairs_apache2.csv",
+    "is_synthetic_pairs": false,
+    "total_pairs_evaluated": 200,
+    "ranking_queries_with_both_labels": 0,
+    "precision_at_1": null,
+    "mean_positive_similarity": 32.49,
+    "mean_negative_similarity": 21.77,
+    "similarity_separation_gap": 10.71
+  },
+  "plots": {
+    "confusion_matrix": "C:\\Users\\SAGAR G RAO\\Desktop\\RM\\MINIPROJECT\\ai-resume-analyzer\\ml\\reports\\confusion_matrix.png",
+    "per_class_f1": "C:\\Users\\SAGAR G RAO\\Desktop\\RM\\MINIPROJECT\\ai-resume-analyzer\\ml\\reports\\per_class_f1.png"
+  }
+}

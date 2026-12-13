@@ -15,6 +15,8 @@ export default function SettingsPage({ mode = 'ai-config', onHealthRefresh }) {
   const [aiTestResult, setAiTestResult] = useState(null);
   const [savingAi, setSavingAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
+  const [mlStatus, setMlStatus] = useState(null);
+  const [mlMetrics, setMlMetrics] = useState(null);
 
   // Profile / Auth state
   const [authMode, setAuthMode] = useState('login');
@@ -25,6 +27,8 @@ export default function SettingsPage({ mode = 'ai-config', onHealthRefresh }) {
 
   useEffect(() => {
     api.getAISettings().then((d) => setAiCfg((prev) => ({ ...prev, ...d }))).catch(() => {});
+    api.getModelStatus().then(setMlStatus).catch(() => {});
+    api.getModelMetrics().then(setMlMetrics).catch(() => {});
     if (localStorage.getItem('resumeai_token')) {
       api.getMe().then(setUser).catch(() => localStorage.removeItem('resumeai_token'));
     }
@@ -211,6 +215,44 @@ export default function SettingsPage({ mode = 'ai-config', onHealthRefresh }) {
             </div>
           )}
         </form>
+
+        {mlStatus && (
+          <div className="glass-card rounded-2xl p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">Custom ML Model &amp; Semantic Matcher Status</h2>
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  mlStatus.classifier_ready ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
+                }`}
+              >
+                {mlStatus.classifier_ready ? 'Model Loaded' : 'Not Trained'}
+              </span>
+            </div>
+            <div className="grid gap-3 text-xs sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                <p className="text-slate-400">Classifier</p>
+                <p className="mt-1 font-semibold text-white">
+                  {mlStatus.metadata?.model_name || 'Unavailable'} ({mlStatus.metadata?.model_version || '—'})
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                <p className="text-slate-400">Semantic Matcher (Pretrained)</p>
+                <p className="mt-1 font-semibold text-sky-300">
+                  {mlStatus.semantic_matcher?.embedding_model || 'tfidf_cosine_fallback'}
+                </p>
+              </div>
+            </div>
+            {mlMetrics && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3 text-xs text-slate-300">
+                Held-out Test Metrics ({mlMetrics.test_samples} samples, source: {mlMetrics.dataset_source}
+                {mlMetrics.is_synthetic_demo ? ' — synthetic demo' : ''}):{' '}
+                <span className="font-mono text-emerald-300">
+                  Accuracy {(mlMetrics.accuracy * 100).toFixed(1)}% • F1-Macro {(mlMetrics.f1_macro * 100).toFixed(1)}%
+                </span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   }

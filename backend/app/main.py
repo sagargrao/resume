@@ -17,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.api.routes import router as api_router
 from app.core.config import get_settings
 from app.core.database import check_db_connection, get_session_local, init_db
+from app.services.ai_provider import check_ai_health
 from app.models.db_models import ModelEvaluationMetric, ModelTrainingRun, ModelVersion
 from ml.matching import get_semantic_matcher
 from ml.model_registry import load_evaluation_report, load_model_metadata
@@ -106,6 +107,17 @@ async def lifespan(app: FastAPI):
             logger.error("Failed to initialize database tables: %s", exc)
     else:
         logger.warning("Database not reachable on startup: %s", msg)
+
+    ai_status = await check_ai_health()
+    if ai_status.get("available"):
+        logger.info("AI provider ready: %s (%s)", ai_status.get("provider"), ai_status.get("model"))
+    else:
+        logger.warning(
+            "AI provider unavailable on startup (%s/%s): %s",
+            ai_status.get("provider"),
+            ai_status.get("model"),
+            ai_status.get("detail"),
+        )
     yield
 
 

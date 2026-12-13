@@ -184,7 +184,7 @@ async def check_ai_health() -> Dict[str, Any]:
 async def _call_llm_raw(system_prompt: str, user_prompt: str) -> str:
     """Invoke the configured LLM provider and return raw text."""
     cfg = get_ai_config()
-    timeout = float(cfg.timeout_seconds)
+    timeout = httpx.Timeout(connect=10.0, read=float(cfg.timeout_seconds), write=30.0, pool=10.0)
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -200,6 +200,11 @@ async def _call_llm_raw(system_prompt: str, user_prompt: str) -> str:
                     "options": {"temperature": 0.1},
                 }
                 resp = await client.post(f"{cfg.ollama_base_url}/api/chat", json=payload)
+                if resp.status_code == 404:
+                    raise AIProviderError(
+                        f"Ollama model '{cfg.model}' is not installed at {cfg.ollama_base_url}. "
+                        f"Run 'ollama pull {cfg.model}' or select an installed model in AI Model Config."
+                    )
                 if resp.status_code >= 400:
                     raise AIProviderError(f"Ollama error ({resp.status_code}): {resp.text[:300]}")
                 data = resp.json()
@@ -276,6 +281,20 @@ async def _call_llm_raw(system_prompt: str, user_prompt: str) -> str:
         raise AIProviderError(f"Unexpected AI provider error: {exc}") from exc
 
 
+def _coerce_null_lists(data: Any, schema_model: Type[BaseModel]) -> Any:
+    """Convert null values on list-typed Pydantic fields to [] (common in small local LLMs)."""
+    if not isinstance(data, dict):
+        return data
+    fields = schema_model.model_fields
+    cleaned = dict(data)
+    for fname, finfo in fields.items():
+        if fname in cleaned and cleaned[fname] is None:
+            ann_str = str(finfo.annotation)
+            if "List[" in ann_str or "list[" in ann_str:
+                cleaned[fname] = []
+    return cleaned
+
+
 async def generate_structured_json(
     system_prompt: str,
     user_prompt: str,
@@ -306,6 +325,7 @@ async def generate_structured_json(
         raw = await _call_llm_raw(full_system, prompt)
         try:
             data = _extract_json_object(raw)
+            data = _coerce_null_lists(data, schema_model)
             return schema_model.model_validate(data)
         except (AIProviderError, ValidationError) as exc:
             last_error = str(exc)

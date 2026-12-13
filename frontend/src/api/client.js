@@ -123,6 +123,10 @@ export const api = {
     return `${API_BASE}/analysis/${analysisId}/report`;
   },
 
+  getImprovedResumeDownloadUrl(analysisId) {
+    return `${API_BASE}/analysis/${analysisId}/improved-resume`;
+  },
+
   async getAISettings() {
     const res = await fetch(`${API_BASE}/settings/ai`);
     return handleResponse(res);

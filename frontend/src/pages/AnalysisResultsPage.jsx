@@ -37,6 +37,7 @@ export default function AnalysisResultsPage({ analysisId }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [showComparison, setShowComparison] = useState(false);
 
   useEffect(() => {
     if (!analysisId) return;
@@ -105,6 +106,7 @@ export default function AnalysisResultsPage({ analysisId }) {
   const scoring = report.scoring || {};
   const recs = report.recommendations || {};
   const mlInsights = report.ml_insights || null;
+  const improvement = report.resume_improvement || null;
   const secNotes = report.security_notes || {};
 
   const technicalSkills = skillsData.filter((s) => s.category !== 'Soft Skills');
@@ -229,6 +231,130 @@ export default function AnalysisResultsPage({ analysisId }) {
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* AI Resume Improvement & Layout-Preserving PDF Generator */}
+      {improvement && (
+        <div className="glass-card rounded-2xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+                <Sparkles className="h-4 w-4 text-sky-400" />
+                AI Resume Improvement &amp; PDF Generator
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                {improvement.preservation_note || 'Preserves original formatting while strengthening wording and verified keywords.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowComparison((v) => !v)}
+                className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
+              >
+                {showComparison ? 'Hide Resume Comparison' : 'View Resume Comparison'}
+              </button>
+              <a
+                href={api.getImprovedResumeDownloadUrl(data.id)}
+                target="_blank"
+                rel="noreferrer"
+                className="gradient-border-btn inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-glow transition hover:opacity-95"
+              >
+                <Download className="h-4 w-4" />
+                Download Improved Resume PDF
+              </a>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3.5">
+              <span className="text-[11px] uppercase tracking-wider text-slate-400">Original Resume Score</span>
+              <p className="mt-1 font-mono text-xl font-bold text-slate-200">{improvement.original_resume_score} / 100</p>
+            </div>
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+              <span className="text-[11px] uppercase tracking-wider text-emerald-300">Improved Resume Score</span>
+              <p className="mt-1 font-mono text-xl font-bold text-emerald-400">{improvement.improved_resume_score} / 100</p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3.5">
+              <span className="text-[11px] uppercase tracking-wider text-slate-400">Job Description Match</span>
+              <p className="mt-1 font-mono text-xl font-bold text-sky-400">{improvement.job_description_match}%</p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3 text-xs">
+            <div className="rounded-xl border border-slate-800/80 bg-slate-900/40 p-3.5">
+              <p className="font-semibold text-emerald-300 mb-2">Added Relevant Keywords ({improvement.added_relevant_keywords?.length || 0})</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(improvement.added_relevant_keywords || []).map((kw, i) => (
+                  <span key={i} className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-200">{kw}</span>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-800/80 bg-slate-900/40 p-3.5">
+              <p className="font-semibold text-rose-300 mb-2">Missing Keywords ({improvement.missing_keywords?.length || 0})</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(improvement.missing_keywords || []).map((kw, i) => (
+                  <span key={i} className="rounded bg-rose-500/15 px-2 py-0.5 text-rose-200">{kw}</span>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-800/80 bg-slate-900/40 p-3.5">
+              <p className="font-semibold text-amber-300 mb-2">Skills to Develop ({improvement.skills_to_develop?.length || 0})</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(improvement.skills_to_develop || []).map((sk, i) => (
+                  <span key={i} className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-200">{sk}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {improvement.ats_recommendations?.length > 0 && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-3.5 text-xs text-slate-300">
+              <p className="font-semibold text-white mb-1.5">ATS Recommendations</p>
+              <ul className="space-y-1">
+                {improvement.ats_recommendations.map((r, i) => (
+                  <li key={i}>• {r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {showComparison && (
+            <div className="space-y-3 border-t border-slate-800 pt-4">
+              <h3 className="text-sm font-semibold text-white">Side-by-Side Resume Comparison</h3>
+              {improvement.rewrites?.length > 0 && (
+                <div className="space-y-2">
+                  {improvement.rewrites.map((rw, idx) => (
+                    <div key={idx} className="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs md:grid-cols-2">
+                      <div>
+                        <span className="font-semibold text-rose-300">Original</span>
+                        <p className="mt-1 text-slate-400">{rw.original_text}</p>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-emerald-300">Improved</span>
+                        <p className="mt-1 text-slate-200">{rw.improved_text}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+                  <p className="mb-2 text-xs font-semibold text-slate-400">Full Original Text</p>
+                  <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] text-slate-400">
+                    {improvement.original_text}
+                  </pre>
+                </div>
+                <div className="rounded-xl border border-emerald-500/25 bg-slate-950/70 p-3.5">
+                  <p className="mb-2 text-xs font-semibold text-emerald-300">Full Improved Text</p>
+                  <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] text-slate-200">
+                    {improvement.improved_text}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

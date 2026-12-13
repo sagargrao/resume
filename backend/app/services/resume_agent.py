@@ -4,6 +4,8 @@ from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from pathlib import Path
+from app.core.config import get_settings
 from app.core.database import get_session_local
 from app.core.security import detect_prompt_injection, neutralize_untrusted_text
 from app.models.db_models import Analysis, Recommendation, Resume, ResumeAnalysisMLResult, Skill
@@ -24,6 +26,7 @@ from app.services.ml_fallback import (
     deterministic_recommendations,
     deterministic_skill_analysis,
 )
+from app.services.resume_improver import generate_improved_resume_pdf, generate_resume_improvements
 from ml.matching import get_semantic_matcher
 from ml.predict import get_classifier_service
 
@@ -375,8 +378,30 @@ async def run_resume_analysis_pipeline(analysis_id: int) -> None:
             _update_stage(db, analysis, "generating_recommendations", "Generating ML-backed skill & improvement recommendations...")
             recommendations = deterministic_recommendations(analysis.target_role, job_match, quality)
 
-        # STAGE 8: FINAL REPORT & PERSISTENCE
-        _update_stage(db, analysis, "preparing_report", "Saving normalized skills, recommendations, and final report to MySQL...")
+        # STAGE 8: AI RESUME IMPROVEMENT, PDF GENERATION & FINAL REPORT
+        _update_stage(db, analysis, "preparing_report", "Generating improved resume PDF and saving final report to MySQL...")
+
+        improvement_data = await generate_resume_improvements(
+            resume_text=resume.extracted_text,
+            target_role=analysis.target_role,
+            job_description=analysis.job_description,
+            original_score=scoring.overall_score,
+            job_match_data=job_match.model_dump(),
+        )
+
+        settings = get_settings()
+        improved_pdf_filename = f"improved_{analysis.id}_{resume.original_filename}"
+        improved_pdf_path = settings.upload_path / improved_pdf_filename
+        orig_pdf_path = Path(resume.file_path)
+        if orig_pdf_path.exists():
+            pdf_meta = generate_improved_resume_pdf(
+                original_pdf_path=orig_pdf_path,
+                improved_text=improvement_data["improved_text"],
+                rewrites=improvement_data["rewrites"],
+                output_pdf_path=improved_pdf_path,
+            )
+            improvement_data["improved_pdf_path"] = str(improved_pdf_path)
+            improvement_data.update(pdf_meta)
 
         # Clear any prior child rows if re-run
         db.query(Skill).filter(Skill.analysis_id == analysis.id).delete()
@@ -426,6 +451,7 @@ async def run_resume_analysis_pipeline(analysis_id: int) -> None:
             "job_match": job_match.model_dump(),
             "scoring": scoring.model_dump(),
             "recommendations": recommendations.model_dump(),
+            "resume_improvement": improvement_data,
             "ml_insights": {
                 "analysis_engine": analysis_engine,
                 "fallback_reason": fallback_reason,

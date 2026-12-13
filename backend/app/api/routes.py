@@ -250,6 +250,15 @@ def delete_resume(resume_id: int, db: Session = Depends(get_db)):
     if file_path.exists() and file_path.is_file():
         file_path.unlink(missing_ok=True)
 
+    # Clean up any generated improved resume PDFs for this resume's analyses
+    for an in resume.analyses:
+        if isinstance(an.report_json, dict):
+            imp_path_str = (an.report_json.get("resume_improvement") or {}).get("improved_pdf_path")
+            if imp_path_str:
+                imp_p = Path(imp_path_str)
+                if imp_p.exists() and imp_p.is_file():
+                    imp_p.unlink(missing_ok=True)
+
     db.delete(resume)
     db.commit()
     return ResumeDeleteResponse(
@@ -408,6 +417,29 @@ def download_analysis_pdf_report(analysis_id: int, db: Session = Depends(get_db)
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'attachment; filename="ResumeAI_Report_{analysis_id}.pdf"'
+        },
+    )
+
+
+@router.get("/analysis/{analysis_id}/improved-resume")
+def download_improved_resume_pdf(analysis_id: int, db: Session = Depends(get_db)):
+    analysis = db.query(Analysis).filter(Analysis.id == analysis_id).first()
+    if not analysis:
+        raise HTTPException(status_code=404, detail="Analysis not found.")
+    if analysis.analysis_status != "completed" or not analysis.report_json:
+        raise HTTPException(status_code=400, detail="Analysis is not completed yet.")
+
+    imp = analysis.report_json.get("resume_improvement") or {}
+    imp_path_str = imp.get("improved_pdf_path")
+    if not imp_path_str or not Path(imp_path_str).exists():
+        raise HTTPException(status_code=404, detail="Improved resume PDF is not available for this analysis.")
+
+    pdf_bytes = Path(imp_path_str).read_bytes()
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="Improved_Resume_{analysis_id}.pdf"'
         },
     )
 

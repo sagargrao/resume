@@ -1,4 +1,7 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const _rawApiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const API_BASE = _rawApiBase
+  ? (_rawApiBase.endsWith('/api') ? _rawApiBase : `${_rawApiBase}/api`)
+  : '/api';
 
 function getAuthHeaders() {
   const token = localStorage.getItem('resumeai_token');

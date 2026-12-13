@@ -21,9 +21,13 @@ def get_engine():
         connect_args = {}
         if settings.database_url.startswith("sqlite"):
             connect_args = {"check_same_thread": False}
+        elif settings.DATABASE_SSL:
+            connect_args = {"ssl": {"ssl_mode": "REQUIRED"}}
         _engine = create_engine(
             settings.database_url,
             pool_pre_ping=True,
+            pool_size=5,
+            max_overflow=10,
             pool_recycle=3600 if not settings.database_url.startswith("sqlite") else -1,
             connect_args=connect_args,
             future=True,

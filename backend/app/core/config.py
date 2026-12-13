@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     DATABASE_USER: str = "root"
     DATABASE_PASSWORD: str = ""
     DATABASE_NAME: str = "resume_analyzer"
+    DATABASE_SSL: bool = False
+    DATABASE_URL: str = ""
     # Optional override URL (e.g. for automated unit tests)
     DATABASE_URL_OVERRIDE: str = ""
 
@@ -50,6 +52,11 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         if self.DATABASE_URL_OVERRIDE:
             return self.DATABASE_URL_OVERRIDE
+        if self.DATABASE_URL:
+            url = self.DATABASE_URL.strip()
+            if url.startswith("mysql://"):
+                url = url.replace("mysql://", "mysql+pymysql://", 1)
+            return url
         from urllib.parse import quote_plus
         user = quote_plus(self.DATABASE_USER)
         password = quote_plus(self.DATABASE_PASSWORD)
